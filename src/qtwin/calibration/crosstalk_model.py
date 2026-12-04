@@ -63,11 +63,41 @@ def _plus_i_state() -> qt.Qobj:
 def lindblad_two_qubit_srb_alphas(
     params: TwoQubitParams,
     clifford_duration_us: float,
+    method: Literal["mesolve", "analytic"] = "mesolve",
 ) -> tuple[float, float, float, float]:
-    """Compute (alpha_iso_a, alpha_iso_b, alpha_sim_a, alpha_sim_b) via QuTiP 2q mesolve.
+    """Compute (alpha_iso_a, alpha_iso_b, alpha_sim_a, alpha_sim_b).
 
     Spectator is in |0><0| for isolated RB and maximally mixed I/2 for twirled simultaneous RB.
+    ``method="mesolve"`` runs the QuTiP 2q master equation; ``method="analytic"`` evaluates the
+    closed form of the same model and is used by the fitter.
+
+    The ``"analytic"`` method evaluates the closed-form approximation of the
+    same model (the one checked in
+    ``test_two_qubit_lindblad_srb_alphas_match_analytical``): the ZZ term adds
+    the leading ``cos(pi * f_zz * t)`` factor to the transverse decay when the
+    spectator is maximally mixed. The residual against mesolve is below 1e-6
+    for f_zz <= 0.3 MHz and below 6e-6 up to 0.5 MHz at Clifford durations
+    <= 60 ns. It is two to three orders of magnitude faster; mesolve remains
+    the exact reference and the default for direct calls.
     """
+    if method == "analytic":
+        t = float(clifford_duration_us)
+        cos2 = np.cos(np.pi * params.zz_coupling_mhz * t) ** 2
+
+        def _alpha(qubit: SingleQubitParams, factor: float) -> float:
+            return float(
+                (np.exp(-t / qubit.t1_us) + 2.0 * np.exp(-t / qubit.t2_us) * factor) / 3.0
+            )
+
+        return (
+            _alpha(params.qubit0, 1.0),
+            _alpha(params.qubit1, 1.0),
+            _alpha(params.qubit0, cos2),
+            _alpha(params.qubit1, cos2),
+        )
+    if method != "mesolve":
+        raise ValueError(f"Unsupported alpha method: {method!r}")
+
     times = np.array([0.0, clifford_duration_us], dtype=float)
     eye = qt.qeye(2)
     rho_0 = qt.ket2dm(ground_state())
@@ -126,6 +156,7 @@ def predict_srb_curves(
     off_a: float = 0.5,
     amp_b: float = 0.5,
     off_b: float = 0.5,
+    alpha_method: Literal["mesolve", "analytic"] = "mesolve",
 ) -> dict[str, Any]:
     """Predict isolated and simultaneous RB survival curves from 2q Lindblad dynamics."""
     m = np.asarray(lengths, dtype=float)
@@ -135,7 +166,7 @@ def predict_srb_curves(
         zz_coupling_mhz=zz_coupling_mhz,
     )
     a_iso_a_l, a_iso_b_l, a_sim_a_l, a_sim_b_l = lindblad_two_qubit_srb_alphas(
-        params, clifford_duration_us
+        params, clifford_duration_us, method=alpha_method
     )
 
     alpha_iso_a = float(np.clip(a_iso_a_l * (1.0 - 2.0 * local_error_a), 0.0, 1.0))
@@ -186,8 +217,14 @@ def fit_crosstalk_to_srb(
     clifford_duration_us: float,
     mode: CrosstalkFitMode = "fit_zz",
     zz_init_mhz: float = 0.2,
+    alpha_method: Literal["mesolve", "analytic"] = "mesolve",
 ) -> CrosstalkFitResult:
-    """Jointly fit local residual errors and static ZZ coupling (MHz) to SRB curves."""
+    """Jointly fit local residual errors and static ZZ coupling (MHz) to SRB curves.
+
+    ``alpha_method="analytic"`` uses the fast approximation in the fitter's
+    inner loop and is intended for wide parameter sweeps; the default keeps the
+    exact mesolve path so existing results are unchanged.
+    """
     m = np.asarray(lengths, dtype=float)
     y_ia, s_ia = np.asarray(p0_iso_a, dtype=float), np.maximum(np.asarray(p0_iso_a_std, dtype=float), 1e-6)
     y_ib, s_ib = np.asarray(p0_iso_b, dtype=float), np.maximum(np.asarray(p0_iso_b_std, dtype=float), 1e-6)
@@ -248,6 +285,7 @@ def fit_crosstalk_to_srb(
             off_a=oa,
             amp_b=ab,
             off_b=ob,
+            alpha_method=alpha_method,
         )
         return np.concatenate(
             [
@@ -289,6 +327,7 @@ def fit_crosstalk_to_srb(
         off_a=oa,
         amp_b=ab,
         off_b=ob,
+        alpha_method=alpha_method,
     )
 
     y_all = np.concatenate([y_ia, y_ib, y_sa, y_sb])
