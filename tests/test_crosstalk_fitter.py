@@ -39,6 +39,38 @@ def test_two_qubit_lindblad_srb_alphas_match_analytical() -> None:
     assert abs(a_sb - exact_sb) < 1e-6
     assert a_sa < a_ia and a_sb < a_ib
 
+    # The analytic path used by the fitter is the same closed form.
+    fast = lindblad_two_qubit_srb_alphas(params, t_cliff, method="analytic")
+    assert np.allclose(fast, (exact_ia, exact_ib, exact_sa, exact_sb), atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "t1_a,t2_a,t1_b,t2_b",
+    [(80.0, 60.0, 75.0, 55.0), (120.0, 80.0, 40.0, 35.0)],
+)
+@pytest.mark.parametrize("f_zz", [0.0, 0.15, 0.30, 0.50])
+@pytest.mark.parametrize("t_ns", [20.0, 40.0, 60.0])
+def test_analytic_srb_alphas_match_mesolve_grid(
+    t1_a: float,
+    t2_a: float,
+    t1_b: float,
+    t2_b: float,
+    f_zz: float,
+    t_ns: float,
+) -> None:
+    """The fast alpha path stays within 1e-5 of mesolve in the RB regime."""
+    params = TwoQubitParams(
+        qubit0=SingleQubitParams(freq_mhz=0.0, t1_us=t1_a, t2_us=t2_a),
+        qubit1=SingleQubitParams(freq_mhz=0.0, t1_us=t1_b, t2_us=t2_b),
+        zz_coupling_mhz=f_zz,
+    )
+    t_cliff = t_ns * 1e-3
+    ref = lindblad_two_qubit_srb_alphas(params, t_cliff, method="mesolve")
+    fast = lindblad_two_qubit_srb_alphas(params, t_cliff, method="analytic")
+    # The analytic path is a leading-order approximation: the residual against
+    # the converged mesolve grows with f_zz and the Clifford duration.
+    assert np.allclose(fast, ref, atol=1e-5, rtol=0.0)
+
 
 def test_fit_crosstalk_recovers_synthetic_zz_coupling() -> None:
     """Verify fit_crosstalk_to_srb accurately recovers injected f_ZZ and local errors."""
@@ -85,6 +117,7 @@ def test_fit_crosstalk_recovers_synthetic_zz_coupling() -> None:
         clifford_duration_us=t_cliff,
         mode="fit_zz",
         zz_init_mhz=0.10,
+        alpha_method="analytic",
     )
 
     assert fit.success
@@ -126,6 +159,7 @@ def test_zero_crosstalk_returns_near_zero_zz() -> None:
         t2_b_us=60.0,
         clifford_duration_us=0.04,
         mode="fit_zz",
+        alpha_method="analytic",
     )
 
     assert fit.success
