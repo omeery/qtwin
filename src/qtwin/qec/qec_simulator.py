@@ -13,6 +13,7 @@ from qtwin.qec.noise_bridge import (
     CircuitNoiseParams,
     HardwareCalibrationInput,
     lindblad_to_circuit_noise,
+    pauli_twirl_zz_crosstalk,
 )
 
 
@@ -348,5 +349,238 @@ def run_zz_crosstalk_sweep(
                     zz_coupling_mhz=f_zz,
                 )
             )
+
+    return results
+
+
+def _inject_heterogeneous_noise_into_block(
+    block: stim.Circuit,
+    base_noise: CircuitNoiseParams,
+    data_qubits: list[int],
+    edge_zz_mhz_map: dict[tuple[int, int], float],
+    *,
+    is_repeat_body: bool = False,
+) -> stim.Circuit:
+    out = stim.Circuit()
+    has_1q = base_noise.total_1q_error > 0.0
+
+    if is_repeat_body and has_1q and data_qubits:
+        out.append("PAULI_CHANNEL_1", data_qubits, [base_noise.p_x, base_noise.p_y, base_noise.p_z])
+
+    for inst in block:
+        if isinstance(inst, stim.CircuitRepeatBlock):
+            noisy_body = _inject_heterogeneous_noise_into_block(
+                inst.body_copy(),
+                base_noise,
+                data_qubits,
+                edge_zz_mhz_map,
+                is_repeat_body=True,
+            )
+            out.append(stim.CircuitRepeatBlock(inst.repeat_count, noisy_body))
+            continue
+
+        name = inst.name
+        targets = inst.targets_copy()
+        args = inst.gate_args_copy()
+
+        if name in ("M", "MR") and base_noise.p_meas > 0.0:
+            qubits = [t.value for t in targets if t.is_qubit_target]
+            if qubits:
+                out.append("X_ERROR", qubits, base_noise.p_meas)
+        elif name in ("MX", "MRX") and base_noise.p_meas > 0.0:
+            qubits = [t.value for t in targets if t.is_qubit_target]
+            if qubits:
+                out.append("Z_ERROR", qubits, base_noise.p_meas)
+
+        out.append(name, targets, args)
+
+        if name in ("CX", "CY", "CZ", "CNOT"):
+            qubits = [t.value for t in targets if t.is_qubit_target]
+            if qubits and base_noise.p_2q_depol > 0.0:
+                out.append("DEPOLARIZE2", qubits, base_noise.p_2q_depol)
+            for i in range(0, len(qubits), 2):
+                u, v = qubits[i], qubits[i + 1]
+                key = (min(u, v), max(u, v))
+                f_zz = edge_zz_mhz_map.get(key, 0.0)
+                if f_zz > 0.0:
+                    p_iz, p_zi, p_zz = pauli_twirl_zz_crosstalk(f_zz, base_noise.cycle_duration_us)
+                    zz_probs = [0.0] * 15
+                    zz_probs[2] = p_iz
+                    zz_probs[11] = p_zi
+                    zz_probs[14] = p_zz
+                    out.append("PAULI_CHANNEL_2", [u, v], zz_probs)
+
+        if name in ("R", "MR") and base_noise.p_reset > 0.0:
+            qubits = [t.value for t in targets if t.is_qubit_target]
+            if qubits:
+                out.append("X_ERROR", qubits, base_noise.p_reset)
+        elif name in ("RX", "MRX") and base_noise.p_reset > 0.0:
+            qubits = [t.value for t in targets if t.is_qubit_target]
+            if qubits:
+                out.append("Z_ERROR", qubits, base_noise.p_reset)
+
+    return out
+
+
+def _collect_cx_edges(block: stim.Circuit) -> set[tuple[int, int]]:
+    edges: set[tuple[int, int]] = set()
+    for inst in block:
+        if isinstance(inst, stim.CircuitRepeatBlock):
+            edges.update(_collect_cx_edges(inst.body_copy()))
+        elif inst.name in ("CX", "CY", "CZ", "CNOT"):
+            qs = [t.value for t in inst.targets_copy() if t.is_qubit_target]
+            for i in range(0, len(qs), 2):
+                edges.add((min(qs[i], qs[i + 1]), max(qs[i], qs[i + 1])))
+    return edges
+
+
+def build_heterogeneous_surface_code_circuit(
+    distance: int,
+    base_cal: HardwareCalibrationInput,
+    edge_zz_pool_mhz: tuple[float, ...] | list[float],
+    *,
+    rounds: int | None = None,
+    layout_seed: int = 42,
+) -> tuple[stim.Circuit, dict[tuple[int, int], float]]:
+    """Build a surface code X-memory circuit with spatially heterogeneous per-coupler f_ZZ."""
+    if distance < 3 or distance % 2 == 0:
+        raise ValueError(f"Surface code distance must be an odd integer >= 3, got {distance}.")
+    if not edge_zz_pool_mhz:
+        raise ValueError("edge_zz_pool_mhz must be non-empty.")
+
+    n_rounds = distance if rounds is None else rounds
+    base = stim.Circuit.generated(
+        "surface_code:rotated_memory_x",
+        distance=distance,
+        rounds=n_rounds,
+    )
+    data_qubits, _ = _extract_data_qubits_and_neighbors(base)
+    cx_edges = sorted(_collect_cx_edges(base))
+
+    rng = np.random.default_rng(layout_seed + 100 * distance)
+    pool = np.asarray(edge_zz_pool_mhz, dtype=float)
+    sampled_zz = rng.choice(pool, size=len(cx_edges), replace=True)
+    edge_map = {edge: float(val) for edge, val in zip(cx_edges, sampled_zz)}
+
+    cal_no_zz = HardwareCalibrationInput(
+        t1_us=base_cal.t1_us,
+        t2_us=base_cal.t2_us,
+        gate_duration_ns=base_cal.gate_duration_ns,
+        cycle_duration_us=base_cal.cycle_duration_us,
+        residual_error=base_cal.residual_error,
+        zz_coupling_mhz=0.0,
+        readout_error=base_cal.readout_error,
+        source=base_cal.source,
+    )
+    base_noise = lindblad_to_circuit_noise(cal_no_zz)
+    noisy = _inject_heterogeneous_noise_into_block(
+        base, base_noise, data_qubits, edge_map, is_repeat_body=False
+    )
+
+    final = stim.Circuit()
+    injected_first_round = False
+    for inst in noisy:
+        if (
+            not injected_first_round
+            and not isinstance(inst, stim.CircuitRepeatBlock)
+            and inst.name == "TICK"
+        ):
+            final.append(inst)
+            if base_noise.total_1q_error > 0.0 and data_qubits:
+                final.append(
+                    "PAULI_CHANNEL_1",
+                    data_qubits,
+                    [base_noise.p_x, base_noise.p_y, base_noise.p_z],
+                )
+            injected_first_round = True
+            continue
+        final.append(inst)
+
+    return final, edge_map
+
+
+def run_heterogeneous_surface_code_benchmark(
+    base_cal: HardwareCalibrationInput,
+    edge_zz_pool_mhz: tuple[float, ...] | list[float],
+    *,
+    corner_zz_mhz: float,
+    distances: tuple[int, ...] = (3, 5, 7),
+    shots: int = 50_000,
+    seed: int = 300,
+) -> list[QECBenchmarkPoint]:
+    """Compare corner-only homogeneous projection vs. empirical heterogeneous chip + per-edge decoder."""
+    results: list[QECBenchmarkPoint] = []
+    mean_zz = float(np.mean(edge_zz_pool_mhz))
+
+    cal_uncorr = HardwareCalibrationInput(
+        t1_us=base_cal.t1_us,
+        t2_us=base_cal.t2_us,
+        gate_duration_ns=base_cal.gate_duration_ns,
+        cycle_duration_us=base_cal.cycle_duration_us,
+        residual_error=base_cal.residual_error,
+        zz_coupling_mhz=0.0,
+        readout_error=base_cal.readout_error,
+        source=base_cal.source,
+    )
+    cal_corner = HardwareCalibrationInput(
+        t1_us=base_cal.t1_us,
+        t2_us=base_cal.t2_us,
+        gate_duration_ns=base_cal.gate_duration_ns,
+        cycle_duration_us=base_cal.cycle_duration_us,
+        residual_error=base_cal.residual_error,
+        zz_coupling_mhz=corner_zz_mhz,
+        readout_error=base_cal.readout_error,
+        source=base_cal.source,
+    )
+
+    noise_uncorr = lindblad_to_circuit_noise(cal_uncorr)
+    noise_corner = lindblad_to_circuit_noise(cal_corner)
+
+    for d in distances:
+        circ_uncorr = build_surface_code_circuit(d, noise_uncorr, rounds=d)
+        circ_corner = build_surface_code_circuit(d, noise_corner, rounds=d)
+        circ_hetero, _ = build_heterogeneous_surface_code_circuit(
+            d, base_cal, edge_zz_pool_mhz, rounds=d, layout_seed=seed
+        )
+
+        # 1. Corner-only homogeneous projection (single-pair extrapolation)
+        results.append(
+            evaluate_surface_code_memory(
+                circ_corner,
+                decoder_circuit=circ_corner,
+                shots=shots,
+                seed=seed + d,
+                regime="corner_homogeneous_projection",
+                distance=d,
+                rounds=d,
+                zz_coupling_mhz=corner_zz_mhz,
+            )
+        )
+        # 2. Heterogeneous chip + Naive (uncorrelated/uniform) decoder
+        results.append(
+            evaluate_surface_code_memory(
+                circ_hetero,
+                decoder_circuit=circ_uncorr,
+                shots=shots,
+                seed=seed + 100 + d,
+                regime="heterogeneous_naive_decoder",
+                distance=d,
+                rounds=d,
+                zz_coupling_mhz=mean_zz,
+            )
+        )
+        # 3. Heterogeneous chip + Digital-Twin Per-Edge Noise-Aware decoder (same syndrome samples!)
+        results.append(
+            evaluate_surface_code_memory(
+                circ_hetero,
+                decoder_circuit=circ_hetero,
+                shots=shots,
+                seed=seed + 100 + d,
+                regime="heterogeneous_per_edge_decoder",
+                distance=d,
+                rounds=d,
+                zz_coupling_mhz=mean_zz,
+            )
+        )
 
     return results

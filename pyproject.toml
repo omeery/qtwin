@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qtwin"
-version = "0.1.0"
-description = "Phase 0 foundation for the Quantum Processor Digital Twin: Lindblad open quantum dynamics and IBM Quantum characterization."
+version = "0.2.0"
+description = "Hardware-calibrated open-system Lindblad digital twin and multi-region QEC validation for superconducting quantum processors."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"

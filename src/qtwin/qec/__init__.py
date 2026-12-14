@@ -10,10 +10,12 @@ from qtwin.qec.noise_bridge import (
 )
 from qtwin.qec.qec_simulator import (
     QECBenchmarkPoint,
+    build_heterogeneous_surface_code_circuit,
     build_surface_code_circuit,
     compute_suppression_factor,
     evaluate_surface_code_memory,
     run_four_regime_benchmark,
+    run_heterogeneous_surface_code_benchmark,
     run_zz_crosstalk_sweep,
 )
 
@@ -26,8 +28,10 @@ __all__ = [
     "load_ibm_fez_calibration",
     "QECBenchmarkPoint",
     "build_surface_code_circuit",
+    "build_heterogeneous_surface_code_circuit",
     "evaluate_surface_code_memory",
     "compute_suppression_factor",
     "run_four_regime_benchmark",
     "run_zz_crosstalk_sweep",
+    "run_heterogeneous_surface_code_benchmark",
 ]

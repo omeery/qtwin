@@ -5,9 +5,9 @@ type: software
 authors:
   - family-names: "Yel"
     given-names: "Omer"
-version: 0.1.0
+version: 0.2.0
 doi: 10.5281/zenodo.24459168
-date-released: "2026-11-23"
+date-released: "2026-12-14"
 license: Apache-2.0
 keywords:
   - quantum computing

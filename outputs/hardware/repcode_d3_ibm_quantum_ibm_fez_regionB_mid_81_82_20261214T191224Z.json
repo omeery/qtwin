@@ -1,0 +1,136 @@
+{
+  "mode": "ibm_quantum",
+  "region_label": "regionB_mid_81_82",
+  "backend_name": "ibm_fez",
+  "qubit_chain": [
+    81,
+    82,
+    83,
+    84,
+    85
+  ],
+  "rounds_list": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "twirl_layers_per_round": 6,
+  "shots": 2048,
+  "metrics_by_round": [
+    {
+      "rounds": 1,
+      "shots": 2048,
+      "logical_errors_mwpm": 63,
+      "ler_mwpm": 0.03076171875,
+      "ler_mwpm_std": 0.0038155364067280675,
+      "raw_majority_ler": 0.03076171875,
+      "mean_detector_density": 0.1209716796875,
+      "adjacent_detector_corr": 0.05358576774597168
+    },
+    {
+      "rounds": 2,
+      "shots": 2048,
+      "logical_errors_mwpm": 206,
+      "ler_mwpm": 0.1005859375,
+      "ler_mwpm_std": 0.006646354391534811,
+      "raw_majority_ler": 0.10595703125,
+      "mean_detector_density": 0.16422526041666666,
+      "adjacent_detector_corr": 0.060352325439453125
+    },
+    {
+      "rounds": 3,
+      "shots": 2048,
+      "logical_errors_mwpm": 311,
+      "ler_mwpm": 0.15185546875,
+      "ler_mwpm_std": 0.007930218897241298,
+      "raw_majority_ler": 0.17431640625,
+      "mean_detector_density": 0.17724609375,
+      "adjacent_detector_corr": 0.05958282947540283
+    },
+    {
+      "rounds": 4,
+      "shots": 2048,
+      "logical_errors_mwpm": 389,
+      "ler_mwpm": 0.18994140625,
+      "ler_mwpm_std": 0.008667683909576665,
+      "raw_majority_ler": 0.24609375,
+      "mean_detector_density": 0.188037109375,
+      "adjacent_detector_corr": 0.0640221118927002
+    }
+  ],
+  "calibration": {
+    "qubits": [
+      81,
+      82,
+      83,
+      84,
+      85
+    ],
+    "per_qubit": [
+      {
+        "t1_us": 172.17399773423654,
+        "t2_us": 23.596167863112594,
+        "sx_duration_ns": 24.0,
+        "sx_error": 0.00023143681528983614,
+        "x_error": 0.00023143681528983614,
+        "readout_error": 0.04150390625,
+        "frequency_ghz": null
+      },
+      {
+        "t1_us": 147.34812489019816,
+        "t2_us": 32.88466713490781,
+        "sx_duration_ns": 24.0,
+        "sx_error": 0.0004168241536418398,
+        "x_error": 0.0004168241536418398,
+        "readout_error": 0.0078125,
+        "frequency_ghz": null
+      },
+      {
+        "t1_us": 134.63216555011851,
+        "t2_us": 127.56905063088472,
+        "sx_duration_ns": 24.0,
+        "sx_error": 0.0002516279867701043,
+        "x_error": 0.0002516279867701043,
+        "readout_error": 0.1182861328125,
+        "frequency_ghz": null
+      },
+      {
+        "t1_us": 185.62170281214452,
+        "t2_us": 135.53048156537778,
+        "sx_duration_ns": 24.0,
+        "sx_error": 0.00033402551747949356,
+        "x_error": 0.00033402551747949356,
+        "readout_error": 0.006591796875,
+        "frequency_ghz": null
+      },
+      {
+        "t1_us": 206.07250167496284,
+        "t2_us": 33.761651372791604,
+        "sx_duration_ns": 24.0,
+        "sx_error": 0.00026568367253537826,
+        "x_error": 0.00026568367253537826,
+        "readout_error": 0.0050048828125,
+        "frequency_ghz": null
+      }
+    ],
+    "cz_errors": [
+      0.024297489605238504,
+      0.02461825815255031,
+      0.0022058413199116944,
+      0.0022030580704022473
+    ],
+    "cz_durations_ns": [
+      68.0,
+      68.0,
+      68.0,
+      68.0
+    ]
+  },
+  "synthetic_zz_mhz": null,
+  "job_ids": [
+    "dcg3v3oo52fc7383e72g"
+  ],
+  "timestamp_utc": "20261214T191224Z",
+  "output_file": "C:\\Users\\omery\\.gemini\\antigravity\\scratch\\qtwin\\outputs\\hardware\\repcode_d3_ibm_quantum_ibm_fez_regionB_mid_81_82_20261214T191224Z.json"
+}

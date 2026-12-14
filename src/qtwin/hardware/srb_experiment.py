@@ -312,7 +312,11 @@ def _aggregate_curve(
     return means, stds
 
 
-def run_simultaneous_rb(config: SRBConfig) -> SRBResult:
+def run_simultaneous_rb(
+    config: SRBConfig,
+    *,
+    backend: Any | None = None,
+) -> SRBResult:
     """Execute 2-qubit Isolated + Simultaneous RB on Aer dry-run or live IBM QPU."""
     lengths = list(config.lengths)
 
@@ -342,7 +346,8 @@ def run_simultaneous_rb(config: SRBConfig) -> SRBResult:
         zz_phase_rad = float(2.0 * np.pi * config.dry_run_zz_mhz * t_cliff_us)
         synthetic_zz = config.dry_run_zz_mhz
     else:
-        backend = connect_ibm_backend(config.backend_name)
+        if backend is None:
+            backend = connect_ibm_backend(config.backend_name)
         qubit_pair = select_connected_qubit_pair(backend, config.qubit_pair)
         mode = "ibm_quantum"
         backend_label = getattr(backend, "name", str(backend))
