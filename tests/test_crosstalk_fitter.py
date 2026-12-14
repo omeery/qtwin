@@ -72,7 +72,34 @@ def test_analytic_srb_alphas_match_mesolve_grid(
     assert np.allclose(fast, ref, atol=1e-5, rtol=0.0)
 
 
-def test_fit_crosstalk_recovers_synthetic_zz_coupling() -> None:
+@pytest.mark.parametrize(
+    ("t1_a", "t2_a", "t1_b", "t2_b"),
+    [
+        (None, None, None, None),
+        (50.0, None, 60.0, None),
+        (None, 40.0, 75.0, 50.0),
+    ],
+)
+def test_analytic_srb_alphas_handle_none_decoherence(
+    t1_a: float | None,
+    t2_a: float | None,
+    t1_b: float | None,
+    t2_b: float | None,
+) -> None:
+    """Analytic path must handle None T1/T2 identically to SingleQubitParams + mesolve."""
+    params = TwoQubitParams(
+        qubit0=SingleQubitParams(freq_mhz=0.0, t1_us=t1_a, t2_us=t2_a),
+        qubit1=SingleQubitParams(freq_mhz=0.0, t1_us=t1_b, t2_us=t2_b),
+        zz_coupling_mhz=0.25,
+    )
+    t_cliff = 0.04
+    ref = lindblad_two_qubit_srb_alphas(params, t_cliff, method="mesolve")
+    fast = lindblad_two_qubit_srb_alphas(params, t_cliff, method="analytic")
+    assert np.allclose(fast, ref, atol=1e-5, rtol=0.0)
+
+
+@pytest.mark.parametrize("alpha_method", ["mesolve", "analytic"])
+def test_fit_crosstalk_recovers_synthetic_zz_coupling(alpha_method: str) -> None:
     """Verify fit_crosstalk_to_srb accurately recovers injected f_ZZ and local errors."""
     t1_a, t2_a = 80.0, 60.0
     t1_b, t2_b = 75.0, 55.0
@@ -117,7 +144,7 @@ def test_fit_crosstalk_recovers_synthetic_zz_coupling() -> None:
         clifford_duration_us=t_cliff,
         mode="fit_zz",
         zz_init_mhz=0.10,
-        alpha_method="analytic",
+        alpha_method=alpha_method,  # type: ignore[arg-type]
     )
 
     assert fit.success
@@ -128,7 +155,8 @@ def test_fit_crosstalk_recovers_synthetic_zz_coupling() -> None:
     assert fit.rmse_sim < 0.003
 
 
-def test_zero_crosstalk_returns_near_zero_zz() -> None:
+@pytest.mark.parametrize("alpha_method", ["mesolve", "analytic"])
+def test_zero_crosstalk_returns_near_zero_zz(alpha_method: str) -> None:
     """When Isolated and Simultaneous RB match, extracted f_ZZ should be near zero."""
     lengths = np.array([1, 50, 150, 300, 600], dtype=float)
     synth = predict_srb_curves(
@@ -159,7 +187,7 @@ def test_zero_crosstalk_returns_near_zero_zz() -> None:
         t2_b_us=60.0,
         clifford_duration_us=0.04,
         mode="fit_zz",
-        alpha_method="analytic",
+        alpha_method=alpha_method,  # type: ignore[arg-type]
     )
 
     assert fit.success
